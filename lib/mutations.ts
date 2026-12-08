@@ -21,7 +21,7 @@ import {
   assistantSettlements,
 } from "@/lib/db/schema";
 import { isValidToothCode, type Surface } from "@/lib/db/teeth";
-import { recordEdit, nextCounter } from "@/lib/server-utils";
+import { recordEdit, nextImplantNumbers, PAPER_LAST_CARD_NO } from "@/lib/server-utils";
 import { isValidISODate, isRecordableDate, monthOf, todayISO } from "@/lib/dates";
 import { ORTHO_BUCKET, XRAY_BUCKET } from "@/lib/strings";
 import { isPaymentPhrase, normalizeArabic } from "@/lib/arabic";
@@ -301,6 +301,11 @@ export interface NewCaseInput {
   /** المقدمة المتفق عليها (التقويم) — تُسدَّد لاحقاً على دفعات. [2026-08-25] */
   downPaymentAgreed?: number;
   notes?: string | null;
+  /** Implants only: typed to match the paper card; absent = next free. */
+  implantCardNo?: number | null;
+  accountSeqNo?: number | null;
+  /** Implants only: «رقم الحساب» from the paper card, typed; never allocated. */
+  accountNo?: number | null;
 }
 
 export type TreatmentCourse = "implant" | "ortho" | "ordinary";
@@ -337,6 +342,10 @@ function isOpenEndedOrtho(treatmentTypeId: number, totalPrice: number): boolean 
   return type?.bucket === ORTHO_BUCKET;
 }
 
+function validSeq(n: number | null | undefined): n is number {
+  return typeof n === "number" && Number.isSafeInteger(n) && n > 0;
+}
+
 /** Create a case; allocate implant card + account numbers if it's an implant. */
 export const createCase = atomicMutation((input: NewCaseInput): number => {
   // 🔴 Throws rather than returning a result: every caller already validates
@@ -352,8 +361,10 @@ export const createCase = atomicMutation((input: NewCaseInput): number => {
   let implantCardNo: number | null = null;
   let accountSeqNo: number | null = null;
   if (tt?.isImplant) {
-    implantCardNo = nextCounter("implant_card_no");
-    accountSeqNo = nextCounter("account_seq_no");
+    // يكتبهما المستخدم ليطابقا الكارت الورقي؛ الغائب يأخذ «أكبر رقم + 1». [2026-12-05]
+    const next = nextImplantNumbers();
+    implantCardNo = validSeq(input.implantCardNo) ? input.implantCardNo : next.implantCardNo;
+    accountSeqNo = validSeq(input.accountSeqNo) ? input.accountSeqNo : next.accountSeqNo;
   }
   const res = db
     .insert(cases)
@@ -372,11 +383,170 @@ export const createCase = atomicMutation((input: NewCaseInput): number => {
       notes: input.notes ?? null,
       implantCardNo,
       accountSeqNo,
+      accountNo: tt?.isImplant && validSeq(input.accountNo) ? input.accountNo : null,
     })
     .run();
   const id = Number(res.lastInsertRowid);
   recordEdit({ entity: "cases", entityId: id, action: "insert", after: input, period: monthOf(input.openedDate) });
   return id;
+});
+
+/**
+ * One time: give each implant card the paper number its patient's name
+ * carries. Until 2026-12-05 the app numbered cards from 1, so the secretary
+ * typed the clinic's number after a backslash — «فلان \ 843» on
+ * card 33. Only numbers above the paper register (826+) are card numbers; a
+ * smaller one («\ 736», «\ 481») is the patient's old card from before Zuha
+ * and stays in the name. The number moves to the card and leaves the name.
+ *
+ * Runs once per database (marker row in `counters`): after it, a number typed
+ * into a name is the clinic's business, not an instruction. A patient with no
+ * implant card (a «\ 837» typed on a patient who has none) or more than one is left alone.
+ * No money moves, so no period is passed and no month goes stale. [2026-12-06]
+ */
+const PAPER_ADOPTED_MARKER = "paper_card_numbers_adopted";
+
+export function paperCardNumberIn(name: string): number | null {
+  const ascii = name
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+  const found = [...ascii.matchAll(/[\\/]\s*(\d+)/g)]
+    .map((m) => Number(m[1]))
+    .filter((n) => n > PAPER_LAST_CARD_NO);
+  return found.length === 1 ? found[0] : null;
+}
+
+function stripPaperCardNumber(name: string, no: number): string {
+  const digits = `(?:${String(no)}|${String(no).replace(/\d/g, (d) => String.fromCharCode(0x0660 + Number(d)))})`;
+  return name
+    .replace(new RegExp(`\\s*[\\\\/]\\s*${digits}(?!\\d)`), "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export const adoptPaperCardNumbers = atomicMutation((): number => {
+  const done = db.select().from(counters).where(eq(counters.name, PAPER_ADOPTED_MARKER)).get();
+  if (done && done.value > 0) return 0;
+
+  const rows = db
+    .select({
+      caseId: cases.id,
+      cardNo: cases.implantCardNo,
+      patientId: patients.id,
+      fullName: patients.fullName,
+    })
+    .from(cases)
+    .innerJoin(patients, eq(cases.patientId, patients.id))
+    .where(sql`${cases.implantCardNo} is not null`)
+    .all();
+  const cardsPerPatient = new Map<number, number>();
+  for (const r of rows) cardsPerPatient.set(r.patientId, (cardsPerPatient.get(r.patientId) ?? 0) + 1);
+
+  let moved = 0;
+  for (const r of rows) {
+    const paper = paperCardNumberIn(r.fullName);
+    if (paper == null || cardsPerPatient.get(r.patientId) !== 1) continue;
+    if ((r.cardNo ?? 0) > PAPER_LAST_CARD_NO) continue;
+    db.update(cases).set({ implantCardNo: paper, updatedAt: Date.now() }).where(eq(cases.id, r.caseId)).run();
+    recordEdit({
+      entity: "cases",
+      entityId: r.caseId,
+      action: "update",
+      before: { implantCardNo: r.cardNo },
+      after: { implantCardNo: paper },
+      note: "رقم الكارت الورقي من اسم المريض",
+    });
+    const fullName = stripPaperCardNumber(r.fullName, paper);
+    if (fullName && fullName !== r.fullName) {
+      db.update(patients).set({ fullName }).where(eq(patients.id, r.patientId)).run();
+      recordEdit({
+        entity: "patients",
+        entityId: r.patientId,
+        action: "update",
+        before: { fullName: r.fullName },
+        after: { fullName },
+        note: "رقم الكارت انتقل إلى بطاقة الزراعة",
+      });
+    }
+    moved++;
+  }
+
+  db.insert(counters)
+    .values({ name: PAPER_ADOPTED_MARKER, value: 1 })
+    .onConflictDoUpdate({ target: counters.name, set: { value: 1 } })
+    .run();
+  return moved;
+});
+
+/**
+ * One time: remove the demo records still in the clinic's database. The demo
+ * was loaded on 2026-08-15 (`settings.demoDataAt`) and the clinic started
+ * entering real work on top of it without «مسح السجلات» — so the invented
+ * patients, cases, payments, appointments and cash movements that survived
+ * were counted as the clinic's own. [قرار المالك 2026-12-08]
+ *
+ * A demo row is one created within the demo load (`seedDemoData` runs in one
+ * transaction, minutes at most before it stamps `demoDataAt`). A demo patient
+ * or case that real work was later attached to is kept, with everything on it.
+ * Months that lose a payment are marked stale, like any edit to a closed month.
+ * Returns what was removed, or null when there is no demo stamp.
+ */
+export const removeDemoLeftovers = atomicMutation((): Record<string, number> | null => {
+  const at = db.select({ v: settings.demoDataAt }).from(settings).where(eq(settings.id, 1)).get()?.v;
+  if (at == null) return null;
+  const from = at - 10 * 60_000;
+  const to = at + 1_000;
+  const inDemo = (t: string) => `${t}.created_at between ${from} and ${to}`;
+  const notDemo = (t: string) => `(${t}.created_at is null or ${t}.created_at not between ${from} and ${to})`;
+  const run = (q: string) => sqlite.prepare(q).run().changes;
+  const all = <T,>(q: string) => sqlite.prepare(q).all() as T[];
+
+  // Demo cases nothing real hangs off, then demo patients likewise.
+  run(`create temp table if not exists demo_cases (id integer primary key)`);
+  run(`create temp table if not exists demo_patients (id integer primary key)`);
+  run(`delete from demo_cases`);
+  run(`delete from demo_patients`);
+  run(`insert into demo_cases select c.id from cases c where ${inDemo("c")}
+       and not exists (select 1 from payments p where p.case_id = c.id and ${notDemo("p")})
+       and not exists (select 1 from case_teeth t where t.case_id = c.id and ${notDemo("t")})`);
+  run(`insert into demo_patients select pa.id from patients pa where ${inDemo("pa")}
+       and not exists (select 1 from cases c where c.patient_id = pa.id and c.id not in (select id from demo_cases))
+       and not exists (select 1 from appointments a where a.patient_id = pa.id and ${notDemo("a")})
+       and not exists (select 1 from lab_entries l where l.patient_id = pa.id and ${notDemo("l")})`);
+  // A demo case kept because its patient is real stays too.
+  run(`delete from demo_cases where id in (select c.id from cases c where c.patient_id not in (select id from demo_patients))`);
+
+  const periods = all<{ m: string }>(
+    `select distinct substr(paid_date, 1, 7) m from payments where case_id in (select id from demo_cases)
+     union select distinct substr(move_date, 1, 7) from cash_movements cm where ${inDemo("cm")}`,
+  ).map((r) => r.m);
+  const removed = {
+    payments: run(`delete from payments where case_id in (select id from demo_cases)`),
+    caseTeeth: run(`delete from case_teeth where case_id in (select id from demo_cases)`),
+    appointments: run(`delete from appointments where patient_id in (select id from demo_patients)`),
+    cases: run(`delete from cases where id in (select id from demo_cases)`),
+    patients: run(`delete from patients where id in (select id from demo_patients)`),
+    cashMovements: run(`delete from cash_movements where ${inDemo("cash_movements")}`),
+    labEntries: run(`delete from lab_entries where ${inDemo("lab_entries")} and patient_id is null`),
+    xrayFilms: run(`delete from xray_films where ${inDemo("xray_films")}`),
+    expenses: run(`delete from expenses where ${inDemo("expenses")}`),
+  };
+  run(`drop table demo_cases`);
+  run(`drop table demo_patients`);
+
+  for (const period of periods) {
+    recordEdit({ entity: "settings", entityId: 1, action: "delete", period, note: "حذف بيانات التجربة من هذا الشهر" });
+  }
+  db.update(settings).set({ demoDataAt: null, updatedAt: Date.now() }).where(eq(settings.id, 1)).run();
+  recordEdit({
+    entity: "settings",
+    entityId: 1,
+    action: "delete",
+    before: { demoDataAt: at },
+    after: removed,
+    note: "حذف بيانات التجربة المتبقية منذ 2026-08-15",
+  });
+  return removed;
 });
 
 export const updateCaseMeta = atomicMutation((
@@ -394,6 +564,10 @@ export const updateCaseMeta = atomicMutation((
     complaintNote: string | null;
     nextAppointment: string | null;
     notes: string | null;
+    implantCardNo: number;
+    accountSeqNo: number;
+    /** null clears it: unlike the two allocated numbers it may be blank. */
+    accountNo: number | null;
   }>,
   expectedCourse?: TreatmentCourse,
 ): boolean => {
@@ -402,6 +576,9 @@ export const updateCaseMeta = atomicMutation((
   if (expectedCourse && treatmentCourse(before.treatmentTypeId) !== expectedCourse) {
     return false;
   }
+  if (fields.implantCardNo !== undefined && !validSeq(fields.implantCardNo)) return false;
+  if (fields.accountSeqNo !== undefined && !validSeq(fields.accountSeqNo)) return false;
+  if (fields.accountNo != null && !validSeq(fields.accountNo)) return false;
   if (fields.totalPrice !== undefined) {
     const paid =
       db

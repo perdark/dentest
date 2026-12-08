@@ -22,13 +22,19 @@ import { PatientPicker } from "@/components/forms/patient-picker";
 import { parseAmount } from "@/lib/format";
 import { createImplantCard, type ImplantFormState } from "@/lib/actions/implants";
 import { EARLIEST_RECORD_DATE } from "@/lib/dates";
+import { SeqFields, type UsedNumber } from "./seq-fields";
 
 export function NewCard({
   doctors,
   today,
+  next,
+  used,
 }: {
   doctors: { id: number; name: string }[];
   today: string;
+  /** أكبر رقم مستخدم + 1 — يُعرض مقترحاً والسكرتيرة تغيّره ليطابق الكارت. */
+  next: { implantCardNo: number; accountSeqNo: number };
+  used: UsedNumber[];
 }) {
   const [open, setOpen] = useState(false);
   // معاينة فقط — الإجمالي النهائي يُحتسب على الخادم. [A3]
@@ -113,6 +119,13 @@ export function NewCard({
                 </div>
               </PatientPicker>
             </div>
+
+            <SeqFields
+              idPrefix="nc"
+              defaultCardNo={next.implantCardNo}
+              defaultSeqNo={next.accountSeqNo}
+              used={used}
+            />
 
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="nc-doctorId">الطبيب</Label>

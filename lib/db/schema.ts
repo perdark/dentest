@@ -182,6 +182,8 @@ export const cases = sqliteTable(
     // Implant-specific
     implantCardNo: integer("implant_card_no"), // sequential, implants only
     accountSeqNo: integer("account_seq_no"), // sequential account no
+    // «رقم الحساب» من الكارت الورقي — يُكتب باليد، بلا ترقيم تلقائي. [2026-12-06]
+    accountNo: integer("account_no"),
     device: text("device"), // جهاز
     addressSnapshot: text("address_snapshot"),
     labCost: integer("lab_cost").notNull().default(0), // record-keeping (D6)

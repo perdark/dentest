@@ -36,7 +36,7 @@ export function parseAmount(input: string | number | null | undefined): number {
 }
 
 /** «٠١٢٣٤٥٦٧٨٩» / «۰۱۲…» → ASCII, so an Arabic keyboard types real amounts. */
-function normalizeDigits(s: string): string {
+export function normalizeDigits(s: string): string {
   return s
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
     .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));

@@ -9,13 +9,22 @@ import {
   updatePatient,
   updateImplantCardRecord,
 } from "@/lib/mutations";
-import { parseAmount } from "@/lib/format";
+import { normalizeDigits, parseAmount } from "@/lib/format";
 import { todayISO, isRecordableDate } from "@/lib/dates";
 import { requireAuth } from "@/lib/auth";
 
 export type ImplantFormState = { ok?: boolean; error?: string };
 
 const optionalText = z.string().optional().default("");
+
+/** رقم الكارت / تسلسل الحساب: فارغ = undefined، وأي رقم غير موجب يُرفض. */
+function seqField(raw: string): number | undefined | "bad" {
+  if (!raw.trim()) return undefined;
+  const t = normalizeDigits(raw).trim();
+  if (!/^\d+$/.test(t)) return "bad";
+  const n = Number(t);
+  return Number.isSafeInteger(n) && n > 0 ? n : "bad";
+}
 
 /**
  * «الجهاز» was dropped from the implant card — the clinic does not record an
@@ -37,6 +46,9 @@ const createSchema = z.object({
   discount: optionalText,
   downPayment: optionalText,
   date: optionalText,
+  implantCardNo: optionalText,
+  accountSeqNo: optionalText,
+  accountNo: optionalText,
 });
 
 export async function createImplantCard(
@@ -54,6 +66,13 @@ export async function createImplantCard(
   } else if (!d.fullName) {
     return { error: "اسم المريض مطلوب" };
   }
+
+  const cardNo = seqField(d.implantCardNo);
+  const seqNo = seqField(d.accountSeqNo);
+  if (cardNo === "bad") return { error: "رقم الكارت يجب أن يكون رقماً موجباً" };
+  if (seqNo === "bad") return { error: "تسلسل الحساب يجب أن يكون رقماً موجباً" };
+  const accountNo = seqField(d.accountNo);
+  if (accountNo === "bad") return { error: "رقم الحساب يجب أن يكون رقماً موجباً" };
 
   const implantType = listTreatmentTypes().find((t) => t.isImplant);
   if (!implantType) {
@@ -96,6 +115,9 @@ export async function createImplantCard(
     totalPrice: total,
     // يبقى على البطاقة أيضاً: سجلّ للعنوان يوم فُتحت. [2026-09-27]
     address: address || null,
+    implantCardNo: cardNo,
+    accountSeqNo: seqNo,
+    accountNo: accountNo ?? null,
     firstPayment: { amount: downPayment, kind: "down_payment" },
   });
 
@@ -117,6 +139,9 @@ const updateSchema = z.object({
   discount: optionalText,
   status: z.enum(["open", "completed", "cancelled"]),
   notes: optionalText,
+  implantCardNo: optionalText,
+  accountSeqNo: optionalText,
+  accountNo: optionalText,
 });
 
 export async function updateImplantCard(
@@ -137,6 +162,14 @@ export async function updateImplantCard(
   if (discount > price) {
     return { error: "الخصم أكبر من السعر الكلي" };
   }
+  // فارغ في التعديل = لا يُمسّ الرقم المحفوظ.
+  const cardNo = seqField(d.implantCardNo);
+  const seqNo = seqField(d.accountSeqNo);
+  if (cardNo === "bad") return { error: "رقم الكارت يجب أن يكون رقماً موجباً" };
+  if (seqNo === "bad") return { error: "تسلسل الحساب يجب أن يكون رقماً موجباً" };
+  // رقم الحساب يُكتب باليد وقد يكون فارغاً: الفارغ في التعديل يمسحه.
+  const accountNo = seqField(d.accountNo);
+  if (accountNo === "bad") return { error: "رقم الحساب يجب أن يكون رقماً موجباً" };
 
   // `device` is deliberately absent: updateCaseMeta patches only the keys it
   // is given, so an edit no longer blanks a value the screen cannot show.
@@ -153,6 +186,9 @@ export async function updateImplantCard(
       totalPrice: price - discount,
       status: d.status,
       notes: d.notes.trim() || null,
+      ...(cardNo !== undefined ? { implantCardNo: cardNo } : {}),
+      ...(seqNo !== undefined ? { accountSeqNo: seqNo } : {}),
+      accountNo: accountNo ?? null,
     },
     d.address === undefined ? undefined : d.address.trim() || null,
   );

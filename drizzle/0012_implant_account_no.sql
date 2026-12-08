@@ -1,0 +1,1 @@
+ALTER TABLE `cases` ADD `account_no` integer;

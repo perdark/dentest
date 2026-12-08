@@ -1,8 +1,8 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { ChevronLeft, ChevronRight, AlertTriangle, Wallet } from "lucide-react";
+import { ChevronLeft, ChevronRight, Wallet } from "lucide-react";
 import { cashMovementsForMonth } from "@/lib/queries";
-import { cashOnHand, getSettings } from "@/lib/server-utils";
+import { cashForPeriod } from "@/lib/server-utils";
 import { formatIQD } from "@/lib/format";
 import { formatDateShort, formatPeriodAr, todayISO, currentPeriod, shiftPeriod } from "@/lib/dates";
 import { CASH_MOVE_LABELS } from "@/lib/strings";
@@ -65,9 +65,8 @@ export default async function CashPage({
   const next = shiftPeriod(period, 1);
 
   const { rows, inflow, outflow, net } = cashMovementsForMonth(period);
-  const settings = getSettings();
-  const cash = cashOnHand();
-  const overReserve = cash > settings.cashReserveThreshold;
+  const cash = cashForPeriod(period);
+  const cashNow = cashForPeriod(currentPeriod());
 
   return (
     <div className="space-y-6">
@@ -94,23 +93,13 @@ export default async function CashPage({
         </div>
       </header>
 
-      {/* تنبيه تشغيلي: النقد في الصندوق تجاوز الحد المضبوط في «الإعدادات». */}
-      {overReserve ? (
-        <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-50 px-3 py-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
-          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
-          <p className="leading-relaxed">
-            النقد المتوفر <span className="money">{formatIQD(cash)}</span> تجاوز حد
-            الاحتياطي <span className="money">{formatIQD(settings.cashReserveThreshold)}</span>.
-            سجّلي حركة «احتياطي» خارجة عند تنحية المبلغ من الصندوق.
-          </p>
-        </div>
-      ) : null}
+      {/* تنبيه «حد الاحتياطي» أُزيل 2026-12-08: العيادة لم تطلبه. [قرار المالك] */}
 
       <section
         data-tour="cash-figures"
         className="animate-stagger grid grid-cols-2 gap-3 lg:grid-cols-4"
       >
-        <Figure label="النقد المتوفر الآن" value={formatIQD(cash)} />
+        <Figure label="نقد هذا الشهر" value={formatIQD(cash)} />
         <Figure label="داخل هذا الشهر" value={formatIQD(inflow)} />
         {/* «خارج» تحمل الاتجاه بالفعل؛ إظهار السالب معها يُقرأ «خارج بالسالب».
             المقدار هنا، والإشارة تبقى على «صافي الحركات» وحده. */}
@@ -123,7 +112,7 @@ export default async function CashPage({
       </section>
 
       <div data-tour="cash-form">
-        <CashForm today={todayISO()} cashOnHand={cash} />
+        <CashForm today={todayISO()} cashOnHand={cashNow} />
       </div>
 
       <Card>

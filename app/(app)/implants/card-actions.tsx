@@ -23,6 +23,7 @@ import { MoneySummary } from "@/components/forms/money-summary";
 import { CASE_STATUS_LABELS } from "@/lib/strings";
 import { updateImplantCard, type ImplantFormState } from "@/lib/actions/implants";
 import { PayDialog } from "../debts/pay-dialog";
+import { SeqFields, type UsedNumber } from "./seq-fields";
 
 type CardData = {
   caseId: number;
@@ -41,6 +42,9 @@ type CardData = {
   /** المتبقي — للسطر الحيّ في حوار الدفعة فقط. */
   remaining: number;
   patientName: string;
+  implantCardNo: number | null;
+  accountSeqNo: number | null;
+  accountNo: number | null;
 };
 
 /**
@@ -55,14 +59,16 @@ export function CardActions({
   card,
   today,
   showLabCost,
+  used,
 }: {
   card: CardData;
   today: string;
   showLabCost: boolean;
+  used: UsedNumber[];
 }) {
   return (
     <div className="flex flex-wrap gap-2">
-      <EditDialog card={card} showLabCost={showLabCost} />
+      <EditDialog card={card} showLabCost={showLabCost} used={used} />
       <PayDialog
         caseId={card.caseId}
         patientName={card.patientName}
@@ -73,7 +79,15 @@ export function CardActions({
   );
 }
 
-function EditDialog({ card, showLabCost }: { card: CardData; showLabCost: boolean }) {
+function EditDialog({
+  card,
+  showLabCost,
+  used,
+}: {
+  card: CardData;
+  showLabCost: boolean;
+  used: UsedNumber[];
+}) {
   const [open, setOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const [state, formAction] = useActionState<ImplantFormState, FormData>(
@@ -124,6 +138,15 @@ function EditDialog({ card, showLabCost }: { card: CardData; showLabCost: boolea
           <input type="hidden" name="caseId" value={card.caseId} />
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <SeqFields
+              idPrefix="ed"
+              defaultCardNo={card.implantCardNo}
+              defaultSeqNo={card.accountSeqNo}
+              defaultAccountNo={card.accountNo}
+              used={used}
+              caseId={card.caseId}
+            />
+
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="ed-address">العنوان</Label>
               {/* يُحفظ في ملف المريض، فيظهر هناك وعلى كل بطاقاته. */}

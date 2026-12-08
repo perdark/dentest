@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, sqlite } from "@/lib/db";
 import {
   auditLog,
+  cases,
   cashMovements,
   counters,
   expenses,
@@ -32,6 +33,35 @@ export const nextCounter = sqlite.transaction((name: string): number => {
     .run();
   return db.select().from(counters).where(eq(counters.name, name)).get()!.value;
 }) as unknown as (name: string) => number;
+
+/**
+ * The last numbers of the clinic's paper implant register, before Zuha:
+ * folder «825==مهند عامر عباس/321==تسلسل الحساب». The app continues the
+ * paper's numbering, it does not start its own. [قرار العيادة 2026-12-06]
+ */
+export const PAPER_LAST_CARD_NO = 825;
+export const PAPER_LAST_SEQ_NO = 321;
+
+/**
+ * The numbers a new implant card is offered: the largest in use + 1, never
+ * below the paper register's last numbers — so the first card is 826 / 322
+ * and a deleted card's number is offered again. Until 2026-12-05 they came
+ * from a counter that started at 1, and the clinic wrote the real number into
+ * the patient's name («فلان \ 843») because the card showed 33.
+ */
+export function nextImplantNumbers(): { implantCardNo: number; accountSeqNo: number } {
+  const row = db
+    .select({
+      card: sql<number>`coalesce(max(${cases.implantCardNo}), 0)`,
+      seq: sql<number>`coalesce(max(${cases.accountSeqNo}), 0)`,
+    })
+    .from(cases)
+    .get();
+  return {
+    implantCardNo: Math.max(row?.card ?? 0, PAPER_LAST_CARD_NO) + 1,
+    accountSeqNo: Math.max(row?.seq ?? 0, PAPER_LAST_SEQ_NO) + 1,
+  };
+}
 
 /** True if a settlement for this period has been closed. */
 export function isPeriodClosed(period: string): boolean {
@@ -137,4 +167,22 @@ export function cashOnHand(): number {
       .where(since(cashMovements.moveDate))
       .get()?.v ?? 0;
   return s.openingCashBalance + pay + films - exp + mov;
+}
+
+/**
+ * «نقد الشهر»: what came into the drawer in one month and what left it —
+ * payments (refunds negative) + film prices − expenses + signed cash movements,
+ * all dated in that month. The clinic empties the drawer itself, so a running
+ * all-time balance («النقد المتوفر») only ever grew and meant nothing to them;
+ * the month is the figure they count. [قرار المالك 2026-12-08]
+ */
+export function cashForPeriod(period: string): number {
+  const inMonth = (column: typeof payments.paidDate | typeof xrayFilms.filmDate | typeof expenses.expenseDate | typeof cashMovements.moveDate) =>
+    sql`substr(${column}, 1, 7) = ${period}`;
+  const one = (q: { get: () => { v: number } | undefined }) => q.get()?.v ?? 0;
+  const pay = one(db.select({ v: sql<number>`coalesce(sum(${payments.amount}),0)` }).from(payments).where(inMonth(payments.paidDate)));
+  const films = one(db.select({ v: sql<number>`coalesce(sum(${xrayFilms.price}),0)` }).from(xrayFilms).where(inMonth(xrayFilms.filmDate)));
+  const exp = one(db.select({ v: sql<number>`coalesce(sum(${expenses.amount}),0)` }).from(expenses).where(inMonth(expenses.expenseDate)));
+  const mov = one(db.select({ v: sql<number>`coalesce(sum(${cashMovements.amount}),0)` }).from(cashMovements).where(inMonth(cashMovements.moveDate)));
+  return pay + films - exp + mov;
 }

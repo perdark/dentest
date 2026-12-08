@@ -12,7 +12,7 @@ import { THEME_COOKIE, parseTheme } from "@/lib/theme";
 
 export const metadata: Metadata = {
   title: "زُهى — نظام العيادة",
-  description: "نظام سجلات وحسابات عيادة الأسنان",
+  description: "نظام سجلات وحسابات عيادة زهى",
 };
 
 export default async function RootLayout({

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ChevronRight, ChevronLeft, Receipt } from "lucide-react";
 import { expensesForMonth } from "@/lib/queries";
-import { cashOnHand } from "@/lib/server-utils";
+import { cashForPeriod } from "@/lib/server-utils";
 import { formatIQD } from "@/lib/format";
 import { formatDateShort, formatPeriodAr, todayISO, currentPeriod, shiftPeriod } from "@/lib/dates";
 import {
@@ -83,7 +83,7 @@ export default async function ExpensesPage({
       </section>
 
       <div data-tour="expenses-form">
-        <ExpenseForm today={todayISO()} cashOnHand={cashOnHand()} />
+        <ExpenseForm today={todayISO()} cashOnHand={cashForPeriod(todayISO().slice(0, 7))} />
       </div>
 
       {/* جدول المصروفات */}

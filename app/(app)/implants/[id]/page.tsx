@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight } from "lucide-react";
-import { caseWithDetails, caseRaw, listDoctors, paymentsForCase, patientById } from "@/lib/queries";
+import { caseWithDetails, caseRaw, implantCardNumbers, listDoctors, paymentsForCase, patientById } from "@/lib/queries";
 import { getSettings } from "@/lib/server-utils";
 import { formatIQD } from "@/lib/format";
 import { formatDateShort, formatDateShortY, todayISO } from "@/lib/dates";
@@ -120,9 +120,13 @@ export default async function ImplantCardPage({
               paid: details.paid,
               remaining: details.remaining,
               patientName: details.patientName,
+              implantCardNo: raw.implantCardNo,
+              accountSeqNo: raw.accountSeqNo,
+              accountNo: raw.accountNo,
             }}
             today={today}
             showLabCost={showLabCost}
+            used={implantCardNumbers()}
           />
         </div>
       </div>
@@ -136,6 +140,12 @@ export default async function ImplantCardPage({
             <dl className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
               <Field label="رقم الكارت">
                 <span className="tabular-nums">{details.implantCardNo}</span>
+              </Field>
+              <Field label="تسلسل الحساب">
+                {details.accountSeqNo != null ? <span className="tabular-nums">{details.accountSeqNo}</span> : null}
+              </Field>
+              <Field label="رقم الحساب">
+                {details.accountNo != null ? <span className="tabular-nums">{details.accountNo}</span> : null}
               </Field>
               <Field label="المريض">
                 <Link

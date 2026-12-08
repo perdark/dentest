@@ -216,6 +216,9 @@ async function startServer() {
       ZUHA_DATA_DIR: dataDir,
       ZUHA_MIGRATIONS_DIR: path.join(appRoot, "drizzle"),
       ZUHA_APP_VERSION: app.getVersion(),
+      // The demo bundle's sample clinic must never be cleaned away as
+      // "demo leftovers" (instrumentation.ts). [2026-12-08]
+      ZUHA_DEMO_BUNDLE: isDemo ? "1" : "",
       ZUHA_QUIET: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],

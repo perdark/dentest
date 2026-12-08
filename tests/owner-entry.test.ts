@@ -286,3 +286,31 @@ test("the owner's notebook totals add up to his settlement total, kind by kind",
     implant: 500_000,
   });
 });
+
+test("the owner's notebook counts the clinic's whole ortho month, the ortho doctor's sessions too", () => {
+  // A session taken by the ortho doctor's pen: her 30% stays hers, but the
+  // owner's notebook writes it under «جلسات تقويم». [قرار العيادة 2026-12-07]
+  const before = queries.ownerNotebookTotals(owner, period);
+  const patientId = mutations.createPatient({ fullName: "مريض جلسة التقويم" });
+  const orthoType = dbClient.db.select().from(schema.treatmentTypes).where(eq(schema.treatmentTypes.key, "ortho")).get()!;
+  mutations.createCaseWithPayment({
+    patientId,
+    doctorId: orthoDoctor,
+    treatmentTypeId: orthoType.id,
+    openedDate: D,
+    listPrice: 0,
+    discount: 0,
+    totalPrice: 0,
+    firstPayment: { amount: 40_000, kind: "session" },
+  });
+  const after = queries.ownerNotebookTotals(owner, period);
+  assert.equal(after.orthoSession, before.orthoSession + 40_000);
+  assert.equal(after.work + after.delivery + after.implant, before.work + before.delivery + before.implant);
+  // The settlement is untouched: the money is hers, not the owner's.
+  assert.equal(ownerRow().collectedOrtho, before.orthoDown + before.orthoSession);
+  const hers = settlement.computeSettlement(period).doctors.find((d) => d.doctorId === orthoDoctor)!;
+  assert.equal(hers.collectedOrtho, 40_000);
+  // A hired doctor's own card is never widened.
+  assert.equal(queries.ownerNotebookTotals(hired, period).orthoSession, 0);
+});
+

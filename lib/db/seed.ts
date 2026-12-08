@@ -19,14 +19,14 @@ const DEFAULT_PIN = "1234";
 // invented number look confirmed. The settlement falls back to
 // settings.defaultCommissionPct until the clinic gives the real figures. [C1]
 // doesImplants / doesNormal decide which doctors «الزراعة» and «الدفتر اليومي»
-// offer. د. زهرة is orthodontics only, one day a week (BRIEF.md), so she is the
+// offer. د. زهراء is orthodontics only, one day a week (BRIEF.md), so she is the
 // one doctor excluded from both — she was previously selectable for implants and
 // for normal work, which would have put her production in the wrong bucket.
 const DOCTORS = [
   { name: "د. عدي", isOwner: true, doesOrtho: false, doesImplants: true, doesNormal: true, commissionPct: null, sortOrder: 1 },
   { name: "د. علي قاسم", isOwner: false, doesOrtho: false, doesImplants: true, doesNormal: true, commissionPct: null, sortOrder: 2 },
   { name: "د. علي دوبرا", isOwner: false, doesOrtho: false, doesImplants: true, doesNormal: true, commissionPct: null, sortOrder: 3 },
-  { name: "د. زهرة", isOwner: false, doesOrtho: true, doesImplants: false, doesNormal: false, commissionPct: null, sortOrder: 5 },
+  { name: "د. زهراء", isOwner: false, doesOrtho: true, doesImplants: false, doesNormal: false, commissionPct: null, sortOrder: 5 },
 ];
 
 // No `price` column here on purpose: every case is priced when it is opened.
@@ -54,7 +54,7 @@ export function seed(): void {
   const existing = db.select().from(settings).where(eq(settings.id, 1)).get();
   if (!existing) {
     db.insert(settings)
-      .values({ id: 1, pinHash: hashPin(DEFAULT_PIN), sessionSecret: newSecret() })
+      .values({ id: 1, clinicName: "زهى", pinHash: hashPin(DEFAULT_PIN), sessionSecret: newSecret() })
       .run();
     log(`• settings created (default PIN = ${DEFAULT_PIN} — change it in الإعدادات)`);
   } else {

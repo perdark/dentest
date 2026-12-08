@@ -55,7 +55,7 @@ check(
   docs.every((d) => d.commissionPct === null),
   `got ${docs.map((d) => d.commissionPct).join(",")}`,
 );
-check("seed: ortho doctor is Zahra", zahra.name.includes("زهرة"));
+check("seed: ortho doctor is Zahraa", zahra.name.includes("زهراء"));
 
 // 1) Implant case (Adi): total 2,000,000, down payment 500,000
 const imp = createCaseWithPayment({
@@ -69,8 +69,9 @@ const imp = createCaseWithPayment({
   firstPayment: { amount: 500_000, kind: "down_payment" },
 });
 const impCase = caseWithDetails(imp.caseId)!;
-check("implant: card no allocated", impCase.implantCardNo === 1, `got ${impCase.implantCardNo}`);
-check("implant: account seq allocated", impCase.accountSeqNo === 1, `got ${impCase.accountSeqNo}`);
+// Continues the clinic's paper register (last card 825, last seq 321). [2026-12-06]
+check("implant: card no allocated", impCase.implantCardNo === 826, `got ${impCase.implantCardNo}`);
+check("implant: account seq allocated", impCase.accountSeqNo === 322, `got ${impCase.accountSeqNo}`);
 check("implant: paid=500k remaining=1.5M", impCase.paid === 500_000 && impCase.remaining === 1_500_000, `paid=${impCase.paid} rem=${impCase.remaining}`);
 
 // session payment 300,000

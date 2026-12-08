@@ -117,9 +117,9 @@ export function CashForm({
           {parseAmount(amount) !== 0 ? (
             <MoneySummary
               figures={[
-                { label: "الرصيد الحالي", amount: cashOnHand },
+                { label: "نقد هذا الشهر", amount: cashOnHand },
                 {
-                  label: "الرصيد بعد الحركة",
+                  label: "نقد الشهر بعد الحركة",
                   amount: cashOnHand + signed,
                   emphasis: true,
                 },

@@ -106,9 +106,9 @@ export function ExpenseForm({
           {parsed !== 0 ? (
             <MoneySummary
               figures={[
-                { label: "رصيد الصندوق", amount: cashOnHand },
+                { label: "نقد هذا الشهر", amount: cashOnHand },
                 {
-                  label: "الرصيد بعد المصروف",
+                  label: "نقد الشهر بعد المصروف",
                   amount: cashOnHand - parsed,
                   emphasis: true,
                 },

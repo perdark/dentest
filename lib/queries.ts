@@ -17,7 +17,7 @@ import {
   assistants,
 } from "@/lib/db/schema";
 import { getTooth, type Surface } from "@/lib/db/teeth";
-import { cashOnHand, getSettings } from "@/lib/server-utils";
+import { cashOnHand } from "@/lib/server-utils";
 import { currentPeriod, shiftISOByDays, todayISO } from "@/lib/dates";
 import { ORTHO_BUCKET, XRAY_BUCKET } from "@/lib/strings";
 import { ownerKind, type OwnerKind } from "@/lib/owner-notebook";
@@ -289,6 +289,7 @@ export interface CaseRow {
   remaining: number;
   implantCardNo: number | null;
   accountSeqNo: number | null;
+  accountNo: number | null;
 }
 
 const caseSelect = {
@@ -312,6 +313,7 @@ const caseSelect = {
   remaining: sql<number>`${cases.totalPrice} - (${paidExpr})`,
   implantCardNo: cases.implantCardNo,
   accountSeqNo: cases.accountSeqNo,
+  accountNo: cases.accountNo,
 } as const;
 
 function caseBase() {
@@ -501,6 +503,14 @@ export function ownerEntryTargets(patientId: number) {
  * The owner's month in his notebook's kinds (`lib/owner-notebook.ts`). Read
  * from the live payments, so for a month closed and then edited it follows the
  * edit, as «تحصيل الشهر» does. [2026-11-15]
+ *
+ * Ortho is the clinic's whole ortho month, whoever's pen took it: the owner's
+ * paper notebook writes every down payment and session under «حساب التقويم»,
+ * the ortho doctor's 30% included, and is reconciled against it — checked
+ * against the November 2026 notebook to the dinar.
+ * Grouping only: her share and every settlement figure are unchanged, so this
+ * total is above the owner's settlement `collectedTotal` by her ortho money.
+ * [قرار العيادة 2026-12-07]
  */
 export function ownerNotebookTotals(doctorId: number, period: string) {
   const rows = db
@@ -516,7 +526,11 @@ export function ownerNotebookTotals(doctorId: number, period: string) {
     .innerJoin(cases, eq(payments.caseId, cases.id))
     .innerJoin(treatmentTypes, eq(cases.treatmentTypeId, treatmentTypes.id))
     .where(
-      and(eq(payments.doctorId, doctorId), sql`substr(${payments.paidDate}, 1, 7) = ${period}`),
+      and(
+        sql`substr(${payments.paidDate}, 1, 7) = ${period}`,
+        // His own lines, plus every ortho line in the month if he is the owner.
+        sql`(${payments.doctorId} = ${doctorId} or (${treatmentTypes.settlementBucket} = ${ORTHO_BUCKET} and exists (select 1 from ${doctors} where ${doctors.id} = ${doctorId} and ${doctors.isOwner} = 1)))`,
+      ),
     )
     .all();
   const totals: Record<OwnerKind, number> = {
@@ -772,19 +786,85 @@ export function debtsList() {
 }
 
 // ── Implant index (سجل فهرس الزراعة) ─────────────────────────────────────────
-export function implantIndex(q = "") {
-  const rows = caseBase()
-    .where(eq(treatmentTypes.isImplant, true))
-    .orderBy(cases.implantCardNo)
-    .all();
-  if (!q.trim()) return rows;
-  const term = q.trim().toLowerCase();
-  return rows.filter(
-    (r) =>
-      r.patientName.toLowerCase().includes(term) ||
-      String(r.implantCardNo ?? "").includes(term),
-  );
+export type ImplantSort = "card" | "seq" | "account" | "name" | "date" | "total" | "paid" | "remaining";
+
+export interface ImplantFilter {
+  q?: string;
+  doctorId?: number;
+  status?: "open" | "completed" | "cancelled";
+  /** «debt» = بقي عليه مبلغ، «paid» = مسدَّد بالكامل. */
+  balance?: "debt" | "paid";
+  from?: string;
+  to?: string;
+  cardFrom?: number;
+  cardTo?: number;
+  sort?: ImplantSort;
+  dir?: "asc" | "desc";
 }
+
+/**
+ * سجل الزراعة مع الفلاتر والترتيب. [2026-12-05] The register is a few hundred
+ * cards at most, so it is read once and filtered here rather than building a
+ * dynamic WHERE — the sort keys include the computed `paid`/`remaining`.
+ */
+export function implantIndex(f: ImplantFilter = {}) {
+  let rows = caseBase().where(eq(treatmentTypes.isImplant, true)).all();
+  const term = normalizeArabic(f.q?.trim().toLowerCase() ?? "");
+  if (term) {
+    rows = rows.filter(
+      (r) =>
+        normalizeArabic(r.patientName.toLowerCase()).includes(term) ||
+        String(r.implantCardNo ?? "") === term ||
+        String(r.accountSeqNo ?? "") === term ||
+        String(r.accountNo ?? "") === term,
+    );
+  }
+  if (f.doctorId) rows = rows.filter((r) => r.doctorId === f.doctorId);
+  if (f.status) rows = rows.filter((r) => r.status === f.status);
+  if (f.balance === "debt") rows = rows.filter((r) => r.remaining > 0);
+  if (f.balance === "paid") rows = rows.filter((r) => r.remaining <= 0);
+  if (f.from) rows = rows.filter((r) => r.openedDate >= f.from!);
+  if (f.to) rows = rows.filter((r) => r.openedDate <= f.to!);
+  if (f.cardFrom) rows = rows.filter((r) => (r.implantCardNo ?? 0) >= f.cardFrom!);
+  if (f.cardTo) rows = rows.filter((r) => (r.implantCardNo ?? 0) <= f.cardTo!);
+
+  const sort = f.sort ?? "card";
+  const sign = f.dir === "desc" ? -1 : 1;
+  const key = (r: (typeof rows)[number]): number | string => {
+    switch (sort) {
+      case "seq": return r.accountSeqNo ?? 0;
+      case "account": return r.accountNo ?? 0;
+      case "name": return r.patientName;
+      case "date": return r.openedDate;
+      case "total": return r.totalPrice;
+      case "paid": return r.paid;
+      case "remaining": return r.remaining;
+      default: return r.implantCardNo ?? 0;
+    }
+  };
+  return rows.sort((a, b) => {
+    const ka = key(a), kb = key(b);
+    const c = typeof ka === "string" ? ka.localeCompare(kb as string, "ar") : ka - (kb as number);
+    return c !== 0 ? c * sign : (a.implantCardNo ?? 0) - (b.implantCardNo ?? 0);
+  });
+}
+
+/** Card numbers in use, with the case each belongs to — for the duplicate warning. */
+export function implantCardNumbers(): { caseId: number; cardNo: number; seqNo: number | null; patientName: string }[] {
+  return db
+    .select({
+      caseId: cases.id,
+      cardNo: sql<number>`${cases.implantCardNo}`,
+      seqNo: cases.accountSeqNo,
+      patientName: patients.fullName,
+    })
+    .from(cases)
+    .innerJoin(patients, eq(cases.patientId, patients.id))
+    .where(sql`${cases.implantCardNo} is not null`)
+    .all();
+}
+
+export { nextImplantNumbers } from "@/lib/server-utils";
 
 // ── Ortho register (سجل التقويم) ─────────────────────────────────────────────
 /**
@@ -1082,14 +1162,11 @@ export function dashboardStats() {
 
   const apptToday = appointmentCountsForDate(today);
 
-  const s = getSettings();
   const cash = cashOnHand();
   return {
     today,
     period,
     cash,
-    overReserve: cash > s.cashReserveThreshold,
-    reserveThreshold: s.cashReserveThreshold,
     todayCollected,
     monthCollected,
     monthXray,
