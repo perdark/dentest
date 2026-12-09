@@ -1,9 +1,11 @@
 # HANDOFF — Zuha
 
-## الآن  (updated 2026-12-08)
-- Branch: `batch-2026-08-19`, committed `769e5ce` (Zuha 2.7.0) — **NOT pushed, NOT tagged.**
-  The push was blocked by auto mode; the owner runs it himself (commands below).
-- Live at the clinic: **2.6.0** (GitHub Release `v2.6.0`). 2.7.0 is not live.
+## الآن  (updated 2026-12-09)
+- Branch: `batch-2026-08-19` at `05f9105`, pushed; tag `v2.7.0` pushed by the owner 2026-12-08.
+- Live at the clinic: **2.7.0**, verified 2026-12-09 on their DB `zuha-2026-12-09T15-33-30-247Z.db`:
+  update ran 2026-12-08 13:32 (14 migrations, demo removed once, 25 cards adopted incl. 851,
+  Noor off, «د. زهراء», «زهى»). Months 7–11 per doctor identical to the dry-run reference; Dec
+  differs only by new entries. Owner Nov = 18,530,000 (ortho 275,000 + 1,810,000).
 - Reference data: the clinic's `zuha-2026-12-05T15-46-31-894Z.db` (in `~/Desktop/ZuhaFinish/`) +
   the owner's November notebook photo. Clinic says every doctor's account is right except د. عدي.
 - Visit report (patient names, never in git): `~/Desktop/clients/zuha/VISIT-2026-12-08.md`.
@@ -20,7 +22,21 @@
 - Checks: tsc ✓ · `npm test` 18 suites ✓ · verify 36/36 ✓ · e2e ✗ not run (Playwright browser not
   installed on this laptop).
 
-### Next task — the owner brings the clinic's newest DB today
+### 2.7.1 (committed 2026-12-09, push + tag by the owner)
+- «توصيل مبلغ» can pay an implant card (it was offered only ordinary cases, so a delivery for an
+  implant patient made a new line and the card kept its balance); it reads as delivery on his card.
+- Paper implant register: «الزراعة ← استيراد السجل الورقي» loads cards 1–825 from a JSON file
+  (`~/Desktop/clients/zuha/zuha-paper-register.json`, 823 cards, built from the zip; never in git).
+  App cards ≤825 take their paper number only when the name agrees. Dry run on the 12-09 DB: 6 fixed
+  (11→815/309, 12→615, 38→676, 40→481, 42→665/130, 43→391); 23 (duplicate بلقيس) and 32 left; register
+  1–851 with gaps 383, 792, 837, 845; money unchanged.
+
+### Next task
+- Send the clinic the register file (WhatsApp) after 2.7.1 installs; they press the import button.
+- د. عدي's missing 781,000 (needs his Nov notebook pages) and the زراعة/توصيل rule question.
+- Card 851 was opened on 2.6.0 (seq 45, not 322) — fix its seq by hand from «تعديل البطاقة».
+
+### (done 2026-12-09) — dry-run plan, kept for the next release
 1. Copy it to the scratchpad and dry-run 2.7.0 on it (pattern: migrate + `adoptPaperCardNumbers` +
    `removeDemoLeftovers`, then `computeSettlement` per month and `ownerNotebookTotals(1, period)`).
    Acceptance: other doctors' monthly totals unchanged vs before the update; demo rows gone; Nov owner

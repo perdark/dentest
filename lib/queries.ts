@@ -15,6 +15,7 @@ import {
   xrayFilms,
   caseTeeth,
   assistants,
+  paperCards,
 } from "@/lib/db/schema";
 import { getTooth, type Surface } from "@/lib/db/teeth";
 import { cashOnHand } from "@/lib/server-utils";
@@ -477,8 +478,15 @@ export function ownerEntryTargets(patientId: number) {
     .orderBy(desc(cases.openedDate), desc(cases.id))
     .all();
   return {
+    // An implant card with a balance is paid off here too: the owner's notebook
+    // writes a later payment on a card as «توصيل مبلغ». Until 2026-12-09 only
+    // ordinary cases were offered, so a delivery for an implant patient became
+    // a new line priced at what was paid and the card kept its whole balance.
     delivery: rows.filter(
-      (c) => c.bucket === "normal" && !c.isImplant && !c.isOrtho && c.remaining > 0,
+      (c) =>
+        !c.isOrtho &&
+        c.remaining > 0 &&
+        (c.isImplant || c.bucket === "implant" || (c.bucket === "normal" && !c.isImplant)),
     ),
     // With what is left of an agreed down payment: a down payment above it is
     // refused (2026-08-25 rule), so the clerk must see the number first.
@@ -521,6 +529,7 @@ export function ownerNotebookTotals(doctorId: number, period: string) {
       caseOpenedDate: cases.openedDate,
       treatment: treatmentTypes.nameAr,
       bucket: treatmentTypes.settlementBucket,
+      note: payments.note,
     })
     .from(payments)
     .innerJoin(cases, eq(payments.caseId, cases.id))
@@ -791,7 +800,7 @@ export type ImplantSort = "card" | "seq" | "account" | "name" | "date" | "total"
 export interface ImplantFilter {
   q?: string;
   doctorId?: number;
-  status?: "open" | "completed" | "cancelled";
+  status?: "open" | "completed" | "cancelled" | "paper";
   /** «debt» = بقي عليه مبلغ، «paid» = مسدَّد بالكامل. */
   balance?: "debt" | "paid";
   from?: string;
@@ -808,7 +817,43 @@ export interface ImplantFilter {
  * dynamic WHERE — the sort keys include the computed `paid`/`remaining`.
  */
 export function implantIndex(f: ImplantFilter = {}) {
-  let rows = caseBase().where(eq(treatmentTypes.isImplant, true)).all();
+  const appRows = caseBase().where(eq(treatmentTypes.isImplant, true)).all();
+  // The paper register's cards (1–825) that no app card carries, so the
+  // register runs from card 1 to the last. No money, no link. [2026-12-09]
+  const taken = new Set(appRows.map((r) => r.implantCardNo).filter((n) => n != null));
+  const paperRows = db
+    .select()
+    .from(paperCards)
+    .all()
+    .filter((p) => !taken.has(p.cardNo))
+    .map((p) => ({
+      ...appRows[0],
+      id: -p.cardNo,
+      patientId: 0,
+      patientName: p.name,
+      patientMedicalFlags: null,
+      doctorId: 0,
+      doctorName: "",
+      treatment: "زراعة",
+      bucket: "implant",
+      isImplant: true,
+      isOrtho: false,
+      status: "paper",
+      openedDate: "",
+      totalPrice: 0,
+      paid: 0,
+      remaining: 0,
+      implantCardNo: p.cardNo as number | null,
+      accountSeqNo: p.seqNo,
+      accountNo: null as number | null,
+      paper: true,
+    }));
+  let rows = [...appRows.map((r) => ({ ...r, paper: false })), ...paperRows];
+  // Filters on doctor, money or dates are about the app's own cards.
+  if (f.doctorId || f.balance || f.from || f.to || (f.status && f.status !== "paper")) {
+    rows = rows.filter((r) => !r.paper);
+  }
+  if (f.status === "paper") rows = rows.filter((r) => r.paper);
   const term = normalizeArabic(f.q?.trim().toLowerCase() ?? "");
   if (term) {
     rows = rows.filter(
@@ -820,7 +865,7 @@ export function implantIndex(f: ImplantFilter = {}) {
     );
   }
   if (f.doctorId) rows = rows.filter((r) => r.doctorId === f.doctorId);
-  if (f.status) rows = rows.filter((r) => r.status === f.status);
+  if (f.status && f.status !== "paper") rows = rows.filter((r) => r.status === f.status);
   if (f.balance === "debt") rows = rows.filter((r) => r.remaining > 0);
   if (f.balance === "paid") rows = rows.filter((r) => r.remaining <= 0);
   if (f.from) rows = rows.filter((r) => r.openedDate >= f.from!);
@@ -865,6 +910,11 @@ export function implantCardNumbers(): { caseId: number; cardNo: number; seqNo: n
 }
 
 export { nextImplantNumbers } from "@/lib/server-utils";
+
+/** How many paper-register cards are loaded (0 = the archive was never imported). */
+export function paperCardCount(): number {
+  return db.select({ n: sql<number>`count(*)` }).from(paperCards).get()?.n ?? 0;
+}
 
 // ── Ortho register (سجل التقويم) ─────────────────────────────────────────────
 /**

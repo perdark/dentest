@@ -314,3 +314,25 @@ test("the owner's notebook counts the clinic's whole ortho month, the ortho doct
   assert.equal(queries.ownerNotebookTotals(hired, period).orthoSession, 0);
 });
 
+
+test("«توصيل مبلغ» pays an implant card's balance and reads as a delivery", () => {
+  // Until 2026-12-09 only ordinary cases were offered, so a delivery for an
+  // implant patient opened a new line and the card kept its whole balance.
+  const card = mutations.recordOwnerEntry({ kind: "implant", patient: { fullName: "مريض بطاقة للتوصيل" }, amount: 400_000, date: D });
+  assert.equal(card.ok, true);
+  if (!card.ok) return;
+  mutations.updateImplantCardRecord(card.caseId, { totalPrice: 1_000_000, listPrice: 1_000_000 });
+  const targets = queries.ownerEntryTargets(card.patientId).delivery;
+  assert.ok(targets.some((c) => c.id === card.caseId), "the card is offered to «توصيل مبلغ»");
+
+  const before = queries.ownerNotebookTotals(owner, period);
+  const r = mutations.recordOwnerEntry({ kind: "delivery", patient: { id: card.patientId }, amount: 250_000, date: D, caseId: card.caseId });
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  assert.equal(r.caseId, card.caseId, "paid onto the card, no new line");
+  const after = queries.ownerNotebookTotals(owner, period);
+  assert.equal(after.delivery, before.delivery + 250_000);
+  assert.equal(after.implant, before.implant);
+  const left = queries.ownerEntryTargets(card.patientId).delivery.find((c) => c.id === card.caseId)!;
+  assert.equal(left.remaining, 1_000_000 - 400_000 - 250_000);
+});

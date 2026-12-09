@@ -91,7 +91,9 @@ export async function ownerTargetsAction(
   return {
     delivery: t.delivery.map((c) => ({
       id: c.id,
-      label: `${c.treatment} — المتبقي ${fmt(c.remaining)} — ${c.doctorName}`,
+      label: c.isImplant
+        ? `بطاقة زراعة #${c.implantCardNo ?? "—"} — المتبقي ${fmt(c.remaining)}`
+        : `${c.treatment} — المتبقي ${fmt(c.remaining)} — ${c.doctorName}`,
     })),
     ortho: t.ortho.map((c) => ({
       id: c.id,

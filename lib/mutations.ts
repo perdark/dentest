@@ -19,6 +19,7 @@ import {
   caseTeeth,
   assistants,
   assistantSettlements,
+  paperCards,
 } from "@/lib/db/schema";
 import { isValidToothCode, type Surface } from "@/lib/db/teeth";
 import { recordEdit, nextImplantNumbers, PAPER_LAST_CARD_NO } from "@/lib/server-utils";
@@ -547,6 +548,146 @@ export const removeDemoLeftovers = atomicMutation((): Record<string, number> | n
     note: "حذف بيانات التجربة المتبقية منذ 2026-08-15",
   });
   return removed;
+});
+
+// ── Paper implant register (سجل الزراعة الورقي) [2026-12-09] ────────────────
+export interface PaperCardRow {
+  no: number;
+  name: string;
+  seq?: number | null;
+}
+
+export interface PaperImportResult {
+  imported: number;
+  /** App cards given their paper number (and sequence when the paper had one). */
+  fixed: { caseId: number; from: number | null; to: number; seq: number | null }[];
+}
+
+/** Names compared as the clinic writes them: folded, no spaces, ظ/ض and ؤ/و alike. */
+function foldName(name: string): string {
+  return normalizeArabic(name.replace(/[\\/].*$/, ""))
+    .replace(/ظ/g, "ض")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .replace(/\s+/g, "");
+}
+
+/** Same person: equal, or one name is the other with more of the lineage written. */
+function sameName(a: string, b: string): boolean {
+  const x = foldName(a);
+  const y = foldName(b);
+  if (!x || !y) return false;
+  return x === y || x.startsWith(y) || y.startsWith(x);
+}
+
+/**
+ * Load the clinic's paper implant register (cards 1–825, name and account
+ * sequence only — the paper never held amounts) and give the app's cards that
+ * still carry an app number their paper one. It comes from a file the owner
+ * brings, not from the repo, which is public.
+ *
+ * An app card (number ≤ 825) is fixed only when the paper agrees by name:
+ *  1. the number typed in the patient's name («فلان \ 676») is a paper card of
+ *     the same name, or else
+ *  2. exactly one paper card carries the patient's name.
+ * The number must not be on another card already. A card the paper already
+ * agrees with is left alone, so this can run again. A paper sequence replaces
+ * an app-assigned one (equal to the old app card number). Nothing moves money.
+ */
+export const importPaperArchive = atomicMutation((rows: PaperCardRow[]): PaperImportResult => {
+  const clean = new Map<number, { name: string; seq: number | null }>();
+  for (const r of rows) {
+    const no = Number(r.no);
+    const name = String(r.name ?? "").trim().slice(0, 200);
+    const seq = r.seq == null ? null : Number(r.seq);
+    if (!Number.isSafeInteger(no) || no < 1 || no > PAPER_LAST_CARD_NO || !name) continue;
+    clean.set(no, { name, seq: seq != null && Number.isSafeInteger(seq) && seq > 0 ? seq : null });
+  }
+  const now = Date.now();
+  for (const [cardNo, v] of clean) {
+    db.insert(paperCards)
+      .values({ cardNo, name: v.name, seqNo: v.seq, importedAt: now })
+      .onConflictDoUpdate({ target: paperCards.cardNo, set: { name: v.name, seqNo: v.seq, importedAt: now } })
+      .run();
+  }
+  const paper = db.select().from(paperCards).all();
+  const byNo = new Map(paper.map((p) => [p.cardNo, p]));
+
+  const appCards = db
+    .select({
+      caseId: cases.id,
+      cardNo: cases.implantCardNo,
+      seqNo: cases.accountSeqNo,
+      patientId: patients.id,
+      fullName: patients.fullName,
+    })
+    .from(cases)
+    .innerJoin(patients, eq(cases.patientId, patients.id))
+    .where(sql`${cases.implantCardNo} is not null`)
+    .orderBy(cases.implantCardNo, cases.id)
+    .all();
+  const used = new Map<number, number>();
+  for (const c of appCards) if (c.cardNo != null) used.set(c.cardNo, (used.get(c.cardNo) ?? 0) + 1);
+
+  const fixed: PaperImportResult["fixed"] = [];
+  for (const c of appCards) {
+    if (c.cardNo == null || c.cardNo > PAPER_LAST_CARD_NO) continue;
+    const own = byNo.get(c.cardNo);
+    if (own && sameName(own.name, c.fullName)) continue; // already its paper number
+    const typed = [...c.fullName.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).matchAll(/[\\/]\s*(\d+)/g)]
+      .map((m) => Number(m[1]))
+      .filter((n) => n >= 1 && n <= PAPER_LAST_CARD_NO);
+    let target = typed.map((n) => byNo.get(n)).find((p) => p && sameName(p.name, c.fullName));
+    if (!target) {
+      const named = paper.filter((p) => sameName(p.name, c.fullName));
+      if (named.length === 1) target = named[0];
+    }
+    if (!target || (used.get(target.cardNo) ?? 0) > 0) continue;
+
+    // An app-assigned sequence (equal to the old app card number) is not the
+    // clinic's: the paper's replaces it, or it is cleared for the clerk to type.
+    const appSeq = c.seqNo == null || c.seqNo === c.cardNo;
+    const seq = appSeq ? target.seqNo : c.seqNo;
+    db.update(cases)
+      .set({ implantCardNo: target.cardNo, accountSeqNo: seq, updatedAt: now })
+      .where(eq(cases.id, c.caseId))
+      .run();
+    recordEdit({
+      entity: "cases",
+      entityId: c.caseId,
+      action: "update",
+      before: { implantCardNo: c.cardNo, accountSeqNo: c.seqNo },
+      after: { implantCardNo: target.cardNo, accountSeqNo: seq },
+      note: "رقم الكارت من السجل الورقي",
+    });
+    used.set(c.cardNo, (used.get(c.cardNo) ?? 1) - 1);
+    used.set(target.cardNo, 1);
+    // The paper number now lives on the card; a «\ NNN» for it leaves the name.
+    const stripped = c.fullName
+      .replace(new RegExp(`\\s*[\\\\/]\\s*${target.cardNo}(?!\\d)`), "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (stripped && stripped !== c.fullName) {
+      db.update(patients).set({ fullName: stripped }).where(eq(patients.id, c.patientId)).run();
+      recordEdit({
+        entity: "patients",
+        entityId: c.patientId,
+        action: "update",
+        before: { fullName: c.fullName },
+        after: { fullName: stripped },
+        note: "رقم الكارت انتقل إلى بطاقة الزراعة",
+      });
+    }
+    fixed.push({ caseId: c.caseId, from: c.cardNo, to: target.cardNo, seq });
+  }
+  recordEdit({
+    entity: "settings",
+    entityId: 1,
+    action: "insert",
+    after: { paperCards: clean.size, fixed: fixed.length },
+    note: "استيراد السجل الورقي للزراعة",
+  });
+  return { imported: clean.size, fixed };
 });
 
 export const updateCaseMeta = atomicMutation((
@@ -2507,8 +2648,11 @@ const recordOwnerEntryTx = sqlite.transaction(
     if (!isRecordableDate(input.date)) throw new OwnerEntryAbort("future_date");
 
     // A chosen case must be this patient's and of the course the button names.
+    // A delivery may pay an ordinary case or an implant card. [2026-12-09]
     const course: TreatmentCourse | null =
       input.kind === "ortho" ? "ortho" : input.kind === "implant" ? "implant" : input.kind === "delivery" ? "ordinary" : null;
+    const allowed: TreatmentCourse[] =
+      input.kind === "delivery" ? ["ordinary", "implant"] : course ? [course] : [];
     let target: typeof cases.$inferSelect | undefined;
     if (input.caseId !== undefined) {
       if (input.kind === "work" || !("id" in input.patient)) {
@@ -2519,7 +2663,7 @@ const recordOwnerEntryTx = sqlite.transaction(
         !target ||
         target.patientId !== input.patient.id ||
         target.status === "cancelled" ||
-        treatmentCourse(target.treatmentTypeId) !== course
+        !allowed.includes(treatmentCourse(target.treatmentTypeId) as TreatmentCourse)
       ) {
         throw new OwnerEntryAbort("bad_target");
       }
@@ -2551,13 +2695,17 @@ const recordOwnerEntryTx = sqlite.transaction(
     const note = input.note?.trim() || null;
 
     if (target) {
+      const targetCourse = treatmentCourse(target.treatmentTypeId);
+      // A delivery onto an implant card is marked so the owner's notebook reads
+      // it as «توصيل مبلغ», as he wrote it, not as a new implant (owner-notebook.ts).
+      const deliveryOnCard = input.kind === "delivery" && targetCourse === "implant";
       payOrAbort({
         caseId: target.id,
         amount,
         kind: input.kind === "ortho" ? "down_payment" : "session",
         paidDate: input.date,
-        note,
-        expectedCourse: course ?? undefined,
+        note: deliveryOnCard ? [OWNER_DELIVERY_NAME, note].filter(Boolean).join(" — ") : note,
+        expectedCourse: targetCourse ?? undefined,
         // Ortho names its visit's doctor; elsewhere the case's doctor is credited.
         doctorId: input.kind === "ortho" ? owner.id : undefined,
       });

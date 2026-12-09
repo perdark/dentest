@@ -8,6 +8,7 @@ import {
   createCaseWithPayment,
   updatePatient,
   updateImplantCardRecord,
+  importPaperArchive,
 } from "@/lib/mutations";
 import { normalizeDigits, parseAmount } from "@/lib/format";
 import { todayISO, isRecordableDate } from "@/lib/dates";
@@ -203,3 +204,37 @@ export async function updateImplantCard(
   revalidatePath("/patients/[id]", "page");
   return { ok: true };
 }
+
+// ── Paper register import (سجل الزراعة الورقي) [2026-12-09] ─────────────────
+export type PaperImportState = { ok?: boolean; error?: string; message?: string };
+
+/**
+ * The file the owner brings: a JSON array of { no, name, seq } built from the
+ * clinic's «تسلسل الزراعه» folders. Read here, written by `importPaperArchive`.
+ */
+export async function importPaperArchiveAction(
+  _prev: PaperImportState,
+  formData: FormData,
+): Promise<PaperImportState> {
+  await requireAuth();
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "اختاري ملف السجل الورقي" };
+  if (file.size > 2_000_000) return { error: "الملف كبير — هذا مو ملف السجل الورقي" };
+  let rows: unknown;
+  try {
+    rows = JSON.parse(await file.text());
+  } catch {
+    return { error: "الملف مو ملف السجل الورقي (ما ينقرا)" };
+  }
+  const parsed = z
+    .array(z.object({ no: z.number(), name: z.string(), seq: z.number().nullable().optional() }))
+    .safeParse(rows);
+  if (!parsed.success || parsed.data.length === 0) return { error: "الملف مو ملف السجل الورقي" };
+  const r = importPaperArchive(parsed.data);
+  revalidatePath("/implants");
+  return {
+    ok: true,
+    message: `انضافت ${r.imported} كارت ورقي، وتصلّح رقم ${r.fixed.length} بطاقة.`,
+  };
+}
+

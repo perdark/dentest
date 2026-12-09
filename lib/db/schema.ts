@@ -474,6 +474,17 @@ export const settings = sqliteTable("settings", {
 });
 
 // ── Counters (safe sequence allocation) ─────────────────────────────────────
+// ── Paper implant register (سجل الزراعة الورقي) ────────────────────────────
+// The clinic's cards from before Zuha (1–825), imported once from a file the
+// owner brings — never from the repo, which is public. Reference only: no
+// patient row, no money. [2026-12-09]
+export const paperCards = sqliteTable("paper_cards", {
+  cardNo: integer("card_no").primaryKey(),
+  name: text("name").notNull(),
+  seqNo: integer("seq_no"),
+  importedAt: integer("imported_at").notNull(),
+});
+
 export const counters = sqliteTable("counters", {
   name: text("name").primaryKey(), // implant_card_no | account_seq_no
   value: integer("value").notNull().default(0),

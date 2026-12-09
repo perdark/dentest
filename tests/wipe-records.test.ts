@@ -54,6 +54,8 @@ const MUST_SURVIVE = [
   "counters",
   "price_list",
   "assistants",
+  // The clinic's paper implant register: reference, re-importing it is a job. [2026-12-09]
+  "paper_cards",
 ] as const;
 
 /** Neither: the audit log is emptied and then gets one row explaining the wipe. */

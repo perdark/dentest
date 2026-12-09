@@ -30,14 +30,21 @@ export function isDeliveryTreatment(treatment: string): boolean {
   return isPaymentPhrase(normalizeArabic(treatment));
 }
 
+/** The note «د. عدي ← توصيل مبلغ» puts on a payment it makes on an implant card. */
+export function isDeliveryNote(note: string | null | undefined): boolean {
+  return !!note && isPaymentPhrase(normalizeArabic(note.split("—")[0].trim()));
+}
+
 export function ownerKind(line: {
   bucket: string;
   kind: string;
   treatment: string;
   caseOpenedDate: string;
   paidDate: string;
+  note?: string | null;
 }): OwnerKind | null {
-  if (line.bucket === "implant") return "implant";
+  // A card payment taken through «توصيل مبلغ» is a delivery, as he wrote it. [2026-12-09]
+  if (line.bucket === "implant") return isDeliveryNote(line.note) ? "delivery" : "implant";
   if (line.bucket === ORTHO_BUCKET) return line.kind === "down_payment" ? "orthoDown" : "orthoSession";
   if (line.bucket !== "normal") return null;
   if (isDeliveryTreatment(line.treatment)) return "delivery";

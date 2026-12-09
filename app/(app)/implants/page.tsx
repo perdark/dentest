@@ -5,6 +5,7 @@ import {
   implantIndex,
   listDoctors,
   nextImplantNumbers,
+  paperCardCount,
   type ImplantFilter,
   type ImplantSort,
 } from "@/lib/queries";
@@ -27,6 +28,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { NewCard } from "./new-card";
+import { PaperImport } from "./paper-import";
 
 const STATUS_VARIANT: Record<
   string,
@@ -35,12 +37,14 @@ const STATUS_VARIANT: Record<
   open: "default",
   completed: "secondary",
   cancelled: "destructive",
+  paper: "outline",
 };
 
 type Params = Record<string, string | undefined>;
 
 const SORTS: ImplantSort[] = ["card", "seq", "account", "name", "date", "total", "paid", "remaining"];
-const STATUSES = ["open", "completed", "cancelled"] as const;
+const STATUSES = ["open", "completed", "cancelled", "paper"] as const;
+const STATUS_TEXT: Record<string, string> = { ...CASE_STATUS_LABELS, paper: "ورقي" };
 
 function posInt(v: string | undefined): number | undefined {
   const n = Number(v);
@@ -116,6 +120,8 @@ export default async function ImplantsPage({
   const advancedOn = Boolean(f.doctorId || f.status || f.balance || f.from || f.to || f.cardFrom || f.cardTo);
   const anyFilter = advancedOn || Boolean(f.q);
   const sumRemaining = rows.reduce((a, r) => a + Math.max(0, r.remaining), 0);
+  const paperShown = rows.filter((r) => r.paper).length;
+  const paperLoaded = paperCardCount();
 
   return (
     <div className="space-y-4">
@@ -126,7 +132,8 @@ export default async function ImplantsPage({
             اضغط على عنوان أي عمود للترتيب حسبه
           </p>
         </div>
-        <div data-tour="implants-add">
+        <div data-tour="implants-add" className="flex flex-wrap gap-2">
+          <PaperImport loaded={paperLoaded} />
           <NewCard
             doctors={doctors}
             today={todayISO()}
@@ -186,7 +193,7 @@ export default async function ImplantsPage({
               <NativeSelect id="f-status" name="status" defaultValue={f.status ?? ""}>
                 <option value="">الكل</option>
                 {STATUSES.map((s) => (
-                  <option key={s} value={s}>{CASE_STATUS_LABELS[s] ?? s}</option>
+                  <option key={s} value={s}>{STATUS_TEXT[s] ?? s}</option>
                 ))}
               </NativeSelect>
             </div>
@@ -223,6 +230,7 @@ export default async function ImplantsPage({
       {rows.length > 0 ? (
         <p className="text-muted-foreground text-sm">
           <span className="tabular-nums">{rows.length}</span> بطاقة
+          {paperShown > 0 ? <>{" "}(منها <span className="tabular-nums">{paperShown}</span> ورقية)</> : null}
           {" · "}مجموع المتبقي <span className="money text-foreground font-semibold tabular-nums">{formatIQD(sumRemaining)}</span>
         </p>
       ) : null}
@@ -255,7 +263,7 @@ export default async function ImplantsPage({
             </TableHeader>
             <TableBody>
               {rows.map((r) => (
-                <TableRow key={r.id}>
+                <TableRow key={r.id} className={r.paper ? "text-muted-foreground" : undefined}>
                   <TableCell className="font-semibold tabular-nums">
                     {r.implantCardNo ?? <EmptyValue>بلا رقم</EmptyValue>}
                   </TableCell>
@@ -266,33 +274,40 @@ export default async function ImplantsPage({
                     {r.accountNo ?? <EmptyValue>—</EmptyValue>}
                   </TableCell>
                   <TableCell>
-                    <Link
-                      href={`/implants/${r.id}`}
-                      className="text-primary inline-flex min-h-11 items-center font-medium underline-offset-4 hover:underline"
-                    >
-                      {r.patientName}
-                    </Link>
+                    {r.paper ? (
+                      <span className="inline-flex min-h-11 items-center">{r.patientName}</span>
+                    ) : (
+                      <Link
+                        href={`/implants/${r.id}`}
+                        className="text-primary inline-flex min-h-11 items-center font-medium underline-offset-4 hover:underline"
+                      >
+                        {r.patientName}
+                      </Link>
+                    )}
                   </TableCell>
                   <TableCell className="hidden 2xl:table-cell">{r.doctorName}</TableCell>
+                  {/* الكارت الورقي بلا مبالغ: الدفتر القديم ما سجّلها. */}
                   <TableCell className="money hidden text-start tabular-nums sm:table-cell">
-                    {formatIQD(r.totalPrice)}
+                    {r.paper ? <EmptyValue>—</EmptyValue> : formatIQD(r.totalPrice)}
                   </TableCell>
                   <TableCell className="money text-start tabular-nums">
-                    {formatIQD(r.paid)}
+                    {r.paper ? <EmptyValue>—</EmptyValue> : formatIQD(r.paid)}
                   </TableCell>
                   {/* «المتبقي» هو العمود الذي يُقرأ من هذا الجدول، فيكبر عن جيرانه. */}
                   <TableCell className="money text-start text-lg font-bold tabular-nums">
-                    {formatIQD(r.remaining)}
+                    {r.paper ? <EmptyValue>—</EmptyValue> : formatIQD(r.remaining)}
                   </TableCell>
                   <TableCell>
                     <Badge variant={STATUS_VARIANT[r.status] ?? "outline"}>
-                      {CASE_STATUS_LABELS[r.status] ?? r.status}
+                      {STATUS_TEXT[r.status] ?? r.status}
                     </Badge>
                   </TableCell>
                   <TableCell className="hidden whitespace-nowrap lg:table-cell">
-                    <span dir="ltr" className="tabular-nums">
-                      {formatDateShortY(r.openedDate)}
-                    </span>
+                    {r.paper ? null : (
+                      <span dir="ltr" className="tabular-nums">
+                        {formatDateShortY(r.openedDate)}
+                      </span>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
