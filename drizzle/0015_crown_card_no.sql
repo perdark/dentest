@@ -1,0 +1,1 @@
+ALTER TABLE `cases` ADD `crown_card_no` integer;

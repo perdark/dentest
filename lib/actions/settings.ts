@@ -224,6 +224,7 @@ function revalidateAll(): void {
     "/daily",
     "/patients",
     "/implants",
+    "/crowns",
     "/ortho",
     "/debts",
     "/expenses",

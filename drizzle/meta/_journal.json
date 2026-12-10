@@ -106,6 +106,13 @@
       "when": 1796831744505,
       "tag": "0014_paper_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1796922446370,
+      "tag": "0015_crown_card_no",
+      "breakpoints": true
     }
   ]
 }

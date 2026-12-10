@@ -22,7 +22,7 @@ import { cashOnHand } from "@/lib/server-utils";
 import { currentPeriod, shiftISOByDays, todayISO } from "@/lib/dates";
 import { ORTHO_BUCKET, XRAY_BUCKET } from "@/lib/strings";
 import { ownerKind, type OwnerKind } from "@/lib/owner-notebook";
-import { normalizeArabic } from "@/lib/arabic";
+import { isCrownWork, normalizeArabic } from "@/lib/arabic";
 
 /**
  * The appointment status column is a union, so a filter arriving as a raw query
@@ -315,6 +315,7 @@ const caseSelect = {
   implantCardNo: cases.implantCardNo,
   accountSeqNo: cases.accountSeqNo,
   accountNo: cases.accountNo,
+  crownCardNo: cases.crownCardNo,
 } as const;
 
 function caseBase() {
@@ -809,6 +810,48 @@ export interface ImplantFilter {
   cardTo?: number;
   sort?: ImplantSort;
   dir?: "asc" | "desc";
+}
+
+/**
+ * سجل الأغلفة. [2026-12-10] A crown is an ordinary case — same doctor's share,
+ * same settlement — so the register is a view, not a course: every ordinary
+ * case that carries a crowns-notebook number, plus every ordinary case whose
+ * work reads as crown work («تغليف») and has no number yet. Numbered first,
+ * from the lowest; the unnumbered after, newest first, waiting for a number.
+ */
+export function crownIndex(q?: string) {
+  let rows = caseBase()
+    .where(and(eq(treatmentTypes.isImplant, false), eq(treatmentTypes.isOrtho, false)))
+    .all()
+    .filter((r) => r.bucket === "normal" && (r.crownCardNo != null || isCrownWork(r.treatment)));
+  const term = normalizeArabic(q?.trim().toLowerCase() ?? "");
+  if (term) {
+    rows = rows.filter(
+      (r) =>
+        normalizeArabic(r.patientName.toLowerCase()).includes(term) ||
+        normalizeArabic(r.treatment.toLowerCase()).includes(term) ||
+        String(r.crownCardNo ?? "") === term,
+    );
+  }
+  return rows.sort((a, b) => {
+    if (a.crownCardNo != null && b.crownCardNo != null) return a.crownCardNo - b.crownCardNo;
+    if (a.crownCardNo != null) return -1;
+    if (b.crownCardNo != null) return 1;
+    return b.openedDate.localeCompare(a.openedDate) || b.id - a.id;
+  });
+}
+
+/**
+ * The number the next crown card is offered: the highest used + 1. Null until
+ * the first one is typed — the paper notebook's numbering is the clinic's, and
+ * the app does not guess where it stands. [2026-12-10]
+ */
+export function nextCrownNumber(): number | null {
+  const row = db
+    .select({ max: sql<number | null>`max(${cases.crownCardNo})` })
+    .from(cases)
+    .get();
+  return row?.max != null ? row.max + 1 : null;
 }
 
 /**

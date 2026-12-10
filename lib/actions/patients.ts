@@ -150,7 +150,7 @@ export async function deletePatientAction(
     return { error: "لم يتم العثور على المريض؛ ربما حُذف." };
   }
 
-  for (const path of ["/patients", "/appointments", "/daily", "/debts", "/implants", "/ortho", "/settlement", "/dashboard"]) {
+  for (const path of ["/patients", "/appointments", "/daily", "/debts", "/implants", "/crowns", "/ortho", "/settlement", "/dashboard"]) {
     revalidatePath(path, "layout");
   }
   // الملف المحذوف لم يعد موجوداً: أي إعادة رسم له تُظهر 404، فالخادم ينقل إلى

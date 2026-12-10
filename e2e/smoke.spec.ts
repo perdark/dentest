@@ -43,6 +43,11 @@ const SCREENS: readonly Screen[] = [
     landmark: '[data-tour="implants-list"]',
     emptyState: "لا توجد بطاقات زراعة بعد",
   },
+  {
+    path: "/crowns",
+    landmark: '[data-tour="crowns-list"]',
+    emptyState: "لا توجد أغلفة بعد",
+  },
   { path: "/ortho", landmark: '[data-tour="ortho-list"]' },
   { path: "/xrays", landmark: '[data-tour="xrays-list"]' },
   { path: "/expenses", landmark: '[data-tour="expenses-form"]' },

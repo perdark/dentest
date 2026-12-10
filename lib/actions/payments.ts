@@ -35,6 +35,7 @@ function revalidatePaymentScreens() {
     "/daily",
     "/debts",
     "/implants",
+    "/crowns",
     "/ortho",
     "/patients",
     "/settlement",

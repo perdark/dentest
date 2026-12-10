@@ -240,6 +240,7 @@ export const NAV_ITEMS = [
   { href: "/doctors", label: "الأطباء", icon: "Stethoscope" },
   { href: "/assistants", label: "المساعدون", icon: "HandHelping" },
   { href: "/implants", label: "الزراعة (الفهرس)", icon: "IdCard" },
+  { href: "/crowns", label: "الأغلفة", icon: "Crown" },
   { href: "/ortho", label: "التقويم", icon: "Smile" },
   { href: "/xrays", label: "الأشعة", icon: "Scan" },
   { href: "/debts", label: "الديون", icon: "PhoneCall" },

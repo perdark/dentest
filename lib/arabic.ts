@@ -24,6 +24,15 @@ export function normalizeArabic(value: string): string {
 }
 
 /**
+ * A treatment name that is crown work — «تغليف», «تغليفات», «غلاف زركون»,
+ * «حشوه جذر ج4 وتغليف». The crowns register lists these even before they get a
+ * number from the crowns notebook. Folded first, so «اغلفة» is «اغلفه». [2026-12-10]
+ */
+export function isCrownWork(name: string): boolean {
+  return /تغليف|غلاف|اغلفه|تيجان|زركون/.test(normalizeArabic(name));
+}
+
+/**
  * A payment on an earlier account typed into the treatment field — «توصيل
  * مبلغ», «توصيل دين», «قسط ماستر». Opened as a new case it counts the money as
  * new work and leaves the original balance owing forever: 37 such cases were

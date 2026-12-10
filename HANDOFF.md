@@ -31,6 +31,15 @@
   (11→815/309, 12→615, 38→676, 40→481, 42→665/130, 43→391); 23 (duplicate بلقيس) and 32 left; register
   1–851 with gaps 383, 792, 837, 845; money unchanged.
 
+### 2.8.0 (built 2026-12-10, not committed yet)
+- «الأغلفة» page under الزراعة (`/crowns`): the crowns notebook's fields — الرقم، الاسم، العمل،
+  المبلغ الكامل، الواصل، الباقي، التاريخ، الطبيب. A crown is an ORDINARY case (doctor's normal share,
+  settlement untouched) with `cases.crown_card_no` (migration 0015). The register = numbered ordinary
+  cases + every ordinary case whose work reads as crown work (`isCrownWork`: تغليف/غلاف/زركون…),
+  unnumbered ones last with a «رقم» button. Next number = max + 1; none until the first is typed.
+- On the 12-09 DB: 20 old «تغليف» cases show «بلا رقم». Checked at 1366px: new crown saved with
+  its balance, a taken number refused, a number given to an old case. Tests: `test:crowns`.
+
 ### Next task
 - Send the clinic the register file (WhatsApp) after 2.7.1 installs; they press the import button.
 - د. عدي's missing 781,000 (needs his Nov notebook pages) and the زراعة/توصيل rule question.

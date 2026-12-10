@@ -307,6 +307,8 @@ export interface NewCaseInput {
   accountSeqNo?: number | null;
   /** Implants only: «رقم الحساب» from the paper card, typed; never allocated. */
   accountNo?: number | null;
+  /** Ordinary cases only: «الرقم» from the crowns notebook. [2026-12-10] */
+  crownCardNo?: number | null;
 }
 
 export type TreatmentCourse = "implant" | "ortho" | "ordinary";
@@ -367,6 +369,13 @@ export const createCase = atomicMutation((input: NewCaseInput): number => {
     implantCardNo = validSeq(input.implantCardNo) ? input.implantCardNo : next.implantCardNo;
     accountSeqNo = validSeq(input.accountSeqNo) ? input.accountSeqNo : next.accountSeqNo;
   }
+  // رقم دفتر الأغلفة: للحالة العادية وحدها، ولا يتكرّر. المستدعي يتحقق قبلها
+  // ليعطي رسالة؛ الوصول إلى هنا برقم مأخوذ خطأ في المستدعي. [2026-12-10]
+  const crownCardNo =
+    tt && !tt.isImplant && !tt.isOrtho && validSeq(input.crownCardNo) ? input.crownCardNo : null;
+  if (crownCardNo !== null && crownNumberOwner(crownCardNo) !== null) {
+    throw new Error(`Crown card number already used: ${crownCardNo}`);
+  }
   const res = db
     .insert(cases)
     .values({
@@ -385,6 +394,7 @@ export const createCase = atomicMutation((input: NewCaseInput): number => {
       implantCardNo,
       accountSeqNo,
       accountNo: tt?.isImplant && validSeq(input.accountNo) ? input.accountNo : null,
+      crownCardNo,
     })
     .run();
   const id = Number(res.lastInsertRowid);
@@ -2351,6 +2361,62 @@ export const updateImplantCardRecord = atomicMutation((
     }
   }
   return true;
+});
+
+// ── Crowns notebook number (سجل الأغلفة) ────────────────────────────────────
+/** The case that already carries this crowns-notebook number, if any. */
+export function crownNumberOwner(no: number, exceptCaseId?: number): number | null {
+  const row = db
+    .select({ id: cases.id })
+    .from(cases)
+    .where(
+      exceptCaseId === undefined
+        ? eq(cases.crownCardNo, no)
+        : and(eq(cases.crownCardNo, no), sql`${cases.id} <> ${exceptCaseId}`),
+    )
+    .get();
+  return row?.id ?? null;
+}
+
+export type CrownNumberFailure = "not_found" | "not_ordinary" | "invalid" | "taken";
+
+export function crownNumberFailureMessage(reason: CrownNumberFailure): string {
+  const messages = {
+    not_found: "الحالة غير موجودة",
+    not_ordinary: "الزراعة والتقويم لهما سجلّهما — رقم الأغلفة للشغل العادي فقط",
+    invalid: "الرقم يجب أن يكون رقماً موجباً",
+    taken: "هذا الرقم مستعمل على غلاف آخر",
+  } satisfies Record<CrownNumberFailure, string>;
+  return messages[reason];
+}
+
+/**
+ * Give an ordinary case its crowns-notebook number, change it, or clear it
+ * (null). No money moves, so no period is passed and no month goes stale —
+ * the change is still in «سجل التعديلات». [2026-12-10]
+ */
+export const setCrownCardNo = atomicMutation((
+  caseId: number,
+  no: number | null,
+): { ok: true } | { ok: false; reason: CrownNumberFailure } => {
+  const before = db.select().from(cases).where(eq(cases.id, caseId)).get();
+  if (!before) return { ok: false, reason: "not_found" };
+  if (treatmentCourse(before.treatmentTypeId) !== "ordinary") {
+    return { ok: false, reason: "not_ordinary" };
+  }
+  if (no !== null && !validSeq(no)) return { ok: false, reason: "invalid" };
+  if (no !== null && crownNumberOwner(no, caseId) !== null) return { ok: false, reason: "taken" };
+  if (before.crownCardNo === no) return { ok: true };
+  db.update(cases).set({ crownCardNo: no }).where(eq(cases.id, caseId)).run();
+  recordEdit({
+    entity: "cases",
+    entityId: caseId,
+    action: "update",
+    before: { crownCardNo: before.crownCardNo },
+    after: { crownCardNo: no },
+    note: "رقم الغلاف",
+  });
+  return { ok: true };
 });
 
 // ── Ortho next appointment → the appointments register ──────────────────────

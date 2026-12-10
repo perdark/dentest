@@ -20,7 +20,7 @@ export type CaseEditState = { ok?: boolean; error?: string };
 /** A case's money shows on every one of these screens. */
 function revalidateCaseScreens(patientId: number) {
   revalidatePath(`/patients/${patientId}`);
-  for (const path of ["/patients", "/daily", "/debts", "/implants", "/ortho", "/settlement", "/dashboard"]) {
+  for (const path of ["/patients", "/daily", "/debts", "/implants", "/crowns", "/ortho", "/settlement", "/dashboard"]) {
     revalidatePath(path, "layout");
   }
 }
