@@ -1,6 +1,18 @@
 # HANDOFF — Zuha
 
-## الآن  (updated 2026-12-09)
+## الآن  (updated 2026-12-15)
+- **2.8.1 pushed + tagged by Claude 2026-12-15** (`ee8ed91`): yellow warning under every daily-dialog
+  date field when it is not today, with «خلّيه اليوم». No migration.
+- Clinic complaint: «سجلوا الخميس (12-10) بكل الطرق وما لكوهن» — probably implants. On a copy of the
+  12-09 DB with 2.8.0, implant card / payment / «توصيل مبلغ» dated Thursday all save and show
+  (daily, register, د. عدي). Prime suspect: the daily dialogs default to the VIEWED page's date,
+  so work typed while an old day was open is saved under that day. Unconfirmed — needs their DB.
+- Diagnose: `python3 -I ~/Desktop/clients/zuha/diagnose-day.py <db> 2026-12-10 <pre-update snapshot>`
+  (entered-that-day rows saved under another date, audit deletes, rows gone vs snapshot).
+- Visit checklist: `~/Desktop/clients/zuha/VISIT-2026-12-15.md`.
+- 2.8.0 was published 2026-12-10 17:19 Baghdad (same day as the complaint).
+
+## Before (2026-12-09)
 - Branch: `batch-2026-08-19` at `05f9105`, pushed; tag `v2.7.0` pushed by the owner 2026-12-08.
 - Live at the clinic: **2.7.0**, verified 2026-12-09 on their DB `zuha-2026-12-09T15-33-30-247Z.db`:
   update ran 2026-12-08 13:32 (14 migrations, demo removed once, 25 cards adopted incl. 851,
