@@ -30,6 +30,7 @@ import {
 import { parseAmount } from "@/lib/format";
 import { createVisitNewCase, type VisitFormState } from "@/lib/actions/visits";
 import { EARLIEST_RECORD_DATE } from "@/lib/dates";
+import { NotTodayNote } from "@/components/forms/not-today-note";
 
 type DoctorOpt = { id: number; name: string };
 type TreatmentOpt = { id: number; nameAr: string };
@@ -235,6 +236,7 @@ function NewCaseForm({
               min={EARLIEST_RECORD_DATE}
               max={today}
             />
+            <NotTodayNote value={openedDate} today={today} onToday={() => setOpenedDate(today)} />
           </div>
         </>
       ) : (
@@ -293,6 +295,7 @@ function NewCaseForm({
                 min={EARLIEST_RECORD_DATE}
                 max={today}
               />
+              <NotTodayNote value={openedDate} today={today} onToday={() => setOpenedDate(today)} />
             </div>
           </div>
 

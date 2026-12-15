@@ -28,6 +28,7 @@ import {
   type PayState,
 } from "@/lib/actions/debts";
 import { EARLIEST_RECORD_DATE } from "@/lib/dates";
+import { NotTodayNote } from "@/components/forms/not-today-note";
 import type { PatientMatch } from "@/lib/actions/patients";
 
 /**
@@ -91,6 +92,7 @@ function ReceiptForm({
   const [cases, setCases] = useState<CollectableCase[] | null>(null);
   const [caseId, setCaseId] = useState<number | null>(null);
   const [amount, setAmount] = useState("");
+  const [payDate, setPayDate] = useState(date > today ? today : date);
 
   useActionToast(
     state,
@@ -181,7 +183,8 @@ function ReceiptForm({
                 name="date"
                 type="date"
                 className="h-11"
-                defaultValue={date > today ? today : date}
+                value={payDate}
+                onChange={(e) => setPayDate(e.target.value)}
                 min={EARLIEST_RECORD_DATE}
                 max={today}
               />
@@ -191,6 +194,7 @@ function ReceiptForm({
               <Input id="rc-note" name="note" autoComplete="off" className="h-11" />
             </div>
           </div>
+          <NotTodayNote value={payDate} today={today} onToday={() => setPayDate(today)} />
 
           <FormError>{state.error}</FormError>
 

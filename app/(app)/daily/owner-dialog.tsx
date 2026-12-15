@@ -34,6 +34,7 @@ import {
   type OwnerTarget,
 } from "@/lib/actions/owner-entry";
 import { EARLIEST_RECORD_DATE } from "@/lib/dates";
+import { NotTodayNote } from "@/components/forms/not-today-note";
 import type { PatientMatch } from "@/lib/actions/patients";
 
 type Kind = "work" | "delivery" | "ortho" | "implant";
@@ -322,6 +323,7 @@ function OwnerForm({
           min={EARLIEST_RECORD_DATE}
           max={today}
         />
+        <NotTodayNote value={entryDate} today={today} onToday={() => setEntryDate(today)} />
       </div>
 
       <FormError>{state.error}</FormError>
